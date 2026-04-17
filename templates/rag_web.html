@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>健康数据RAG智能问答平台</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            // Vaporwave / Outrun tokens
+            void: "#090014",
+            chrome: "#E0E0E0",
+            panel: "rgba(26, 16, 60, 0.80)",
+            magenta: "#FF00FF",
+            cyan: "#00FFFF",
+            orange: "#FF9900",
+            border: "#2D1B4E",
+          },
+          fontFamily: {
+            heading: ["Orbitron", "system-ui", "Segoe UI", "Roboto", "Arial", "sans-serif"],
+            mono: ["Share Tech Mono", "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Liberation Mono", "monospace"],
+          },
+          boxShadow: {
+            glowCyan: "0 0 20px rgba(0,255,255,0.20)",
+            glowMagenta: "0 0 20px rgba(255,0,255,0.22)",
+            glowBig: "0 0 50px rgba(0,255,255,0.18)",
+          },
+        },
+      },
+    };
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <style>
+    html, body { height: 100%; margin: 0; background: #090014; color: #E0E0E0; overflow-x: hidden; }
+    #particle-canvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+
+    /* Global CRT scanlines overlay */
+    .scanlines {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      pointer-events: none;
+      opacity: 0.18;
+      background: linear-gradient(rgba(18,16,20,0) 50%, rgba(0,0,0,0.35) 50%);
+      background-size: 100% 4px;
+      mix-blend-mode: overlay;
+    }
+    /* Subtle chromatic aberration band */
+    .rgb-aberration {
+      position: fixed;
+      inset: 0;
+      z-index: 49;
+      pointer-events: none;
+      background: linear-gradient(90deg, rgba(255,0,0,0.06), rgba(0,255,0,0.02), rgba(0,0,255,0.06));
+      opacity: 0.25;
+      mix-blend-mode: soft-light;
+    }
+
+    /* Vaporwave sun glow */
+    .sun-orb {
+      position: fixed;
+      right: -220px;
+      top: -180px;
+      width: 620px;
+      height: 620px;
+      border-radius: 9999px;
+      filter: blur(110px);
+      opacity: 0.22;
+      z-index: 1;
+      background: linear-gradient(to bottom, #FF9900, #FF00FF);
+      pointer-events: none;
+    }
+
+    /* Perspective grid floor */
+    .grid-floor {
+      position: fixed;
+      left: -20vw;
+      right: -20vw;
+      bottom: -26vh;
+      height: 65vh;
+      z-index: 1;
+      pointer-events: none;
+      background-image:
+        linear-gradient(transparent 94%, rgba(255,0,255,0.55) 94%),
+        linear-gradient(90deg, transparent 94%, rgba(255,0,255,0.55) 94%);
+      background-size: 44px 44px;
+      transform: perspective(520px) rotateX(62deg) translateY(-80px) scale(1.8);
+      mask-image: linear-gradient(to bottom, transparent, rgba(0,0,0,0.95));
+      opacity: 0.40;
+    }
+
+    /* Terminal window chrome */
+    .win {
+      background: rgba(26, 16, 60, 0.80);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 2px solid rgba(0,255,255,0.35);
+      border-top: 2px solid #00FFFF;
+      box-shadow: 0 0 20px rgba(0,255,255,0.20);
+    }
+    .win-titlebar {
+      background: rgba(0,255,255,0.08);
+      border-bottom: 2px solid rgba(0,255,255,0.35);
+    }
+    .dots { display:flex; gap: 10px; }
+    .dot { width: 12px; height: 12px; border-radius: 9999px; }
+    .dot.magenta { background: #FF00FF; box-shadow: 0 0 10px rgba(255,0,255,.6); }
+    .dot.cyan { background: #00FFFF; box-shadow: 0 0 10px rgba(0,255,255,.6); }
+    .dot.orange { background: #FF9900; box-shadow: 0 0 10px rgba(255,153,0,.5); }
+
+    .accent-bar {
+      height: 2px;
+      background: linear-gradient(to right, #FF00FF, #00FFFF);
+    }
+
+    /* Buttons: aggressive skew, unskew on hover */
+    .btn-skew {
+      transform: skewX(-12deg);
+      border-radius: 0 !important;
+    }
+    .btn-skew > span {
+      display: inline-block;
+      transform: skewX(12deg);
+    }
+    .btn-skew:hover { transform: skewX(0deg) translateY(-1px); }
+
+    /* Inputs: terminal underline */
+    .terminal-textarea {
+      border-radius: 0 !important;
+      background: rgba(0,0,0,0.70);
+      color: #00FFFF;
+      border: none;
+      border-bottom: 2px solid #FF00FF;
+      outline: none;
+    }
+    .terminal-textarea::placeholder { color: rgba(255,0,255,0.55); }
+    .terminal-textarea:focus {
+      border-bottom-color: #00FFFF;
+      box-shadow: 0 0 15px rgba(0,255,255,0.55);
+    }
+
+    .qa-list { max-height: 56vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(0,255,255,.45) transparent; }
+    .qa-list::-webkit-scrollbar { width: 8px; }
+    .qa-list::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(0,255,255,.75), rgba(255,0,255,.65)); border-radius: 0; }
+
+    .qa-card {
+      border-radius: 0 !important;
+      border: 2px solid rgba(255,0,255,0.25);
+      border-top: 2px solid rgba(0,255,255,0.65);
+      background: rgba(26, 16, 60, 0.72);
+      box-shadow: 0 0 20px rgba(255,0,255,0.12);
+      transition: 200ms linear;
+    }
+    .qa-card:hover {
+      transform: translateY(-6px);
+      border-color: rgba(0,255,255,0.85);
+      box-shadow: 0 0 40px rgba(0,255,255,0.18), 0 0 18px rgba(255,0,255,0.25);
+    }
+
+    .loading-chip { display: none; animation: pulseGlow 1.0s linear infinite; border-radius: 0 !important; }
+    @keyframes pulseGlow {
+      0%, 100% { opacity: .75; box-shadow: 0 0 0 rgba(0,255,255,0); }
+      50% { opacity: 1; box-shadow: 0 0 18px rgba(0,255,255,0.55); }
+    }
+
+    /* Markdown content styling (fits outrun UI) */
+    .md {
+      color: rgba(224, 224, 224, 0.95);
+      font-family: "Share Tech Mono", ui-monospace, monospace;
+      font-size: 14px;
+      line-height: 1.8;
+      word-break: break-word;
+    }
+    .md strong { color: #FFFFFF; text-shadow: 0 0 10px rgba(0,255,255,0.22); }
+    .md a { color: #00FFFF; text-decoration: underline; text-underline-offset: 3px; }
+    .md a:hover { text-shadow: 0 0 12px rgba(0,255,255,0.55); }
+    .md p { margin: 0.35rem 0; }
+    .md ul { margin: 0.35rem 0; padding-left: 1.2rem; list-style: square; }
+    .md ol { margin: 0.35rem 0; padding-left: 1.2rem; list-style: decimal; }
+    .md li { margin: 0.18rem 0; }
+    .md blockquote {
+      margin: 0.5rem 0;
+      padding: 0.4rem 0.75rem;
+      border-left: 3px solid rgba(0,255,255,0.8);
+      background: rgba(0,255,255,0.06);
+      color: rgba(224, 224, 224, 0.92);
+    }
+    .md code {
+      background: rgba(255,0,255,0.10);
+      border: 1px solid rgba(255,0,255,0.25);
+      padding: 0.05rem 0.35rem;
+    }
+    .md pre {
+      background: rgba(0,0,0,0.75);
+      border: 2px solid rgba(45,27,78,0.9);
+      box-shadow: 0 0 18px rgba(255,0,255,0.12);
+      padding: 0.75rem;
+      overflow: auto;
+    }
+    .md pre code { border: none; background: transparent; padding: 0; }
+
+    /* Source chips (compact, deduped) */
+    .src-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      align-items: center;
+    }
+    .src-label {
+      font-family: "Share Tech Mono", ui-monospace, monospace;
+      font-size: 12px;
+      color: rgba(224,224,224,0.65);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .src-chip {
+      font-family: "Share Tech Mono", ui-monospace, monospace;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      padding: 6px 10px;
+      border-radius: 0;
+      background: rgba(0,0,0,0.55);
+      border: 2px solid rgba(0,255,255,0.35);
+      color: rgba(0,255,255,0.95);
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .src-chip:hover {
+      border-color: rgba(255,0,255,0.75);
+      box-shadow: 0 0 18px rgba(255,0,255,0.18);
+    }
+  </style>
+</head>
+<body class="bg-void text-chrome">
+  <canvas id="particle-canvas"></canvas>
+  <div class="sun-orb"></div>
+  <div class="grid-floor"></div>
+  <div class="rgb-aberration"></div>
+  <div class="scanlines"></div>
+
+  <main class="relative z-10 min-h-screen flex items-center justify-center px-4 py-10 sm:py-16">
+    <section class="w-full max-w-5xl">
+      <!-- Hero / Title -->
+      <header class="text-center mb-10">
+        <div class="inline-block">
+          <div class="accent-bar mb-4"></div>
+          <h1 class="font-heading font-black uppercase tracking-widest text-3xl sm:text-5xl md:text-6xl">
+            <span class="bg-gradient-to-r from-[#FF9900] via-[#FF00FF] to-[#00FFFF] bg-clip-text text-transparent drop-shadow-[0_0_30px_rgba(255,0,255,0.45)]">
+              健康数据RAG智能问答平台
+            </span>
+          </h1>
+          <div class="accent-bar mt-4"></div>
+        </div>
+        <p class="mt-5 font-mono text-sm sm:text-base text-chrome/70 tracking-wider">
+          &gt; 检索增强问答（RAG） / 健康数据 / 可追溯来源 / 赛博终端交互
+        </p>
+      </header>
+
+      <!-- Single-column terminal window -->
+      <section class="win rounded-none shadow-glowBig">
+        <!-- Window chrome -->
+        <div class="win-titlebar flex items-center justify-between px-4 py-3">
+          <div class="dots" aria-hidden="true">
+            <div class="dot magenta"></div>
+            <div class="dot cyan"></div>
+            <div class="dot orange"></div>
+          </div>
+          <div class="font-mono text-xs sm:text-sm tracking-widest text-chrome/70 uppercase">
+            MED-AI // RAG-CONSOLE
+          </div>
+          <div class="font-mono text-xs text-chrome/50">v1.0</div>
+        </div>
+
+        <div class="p-5 sm:p-7">
+          <!-- Ask -->
+          <div class="mb-6">
+            <div class="flex items-center justify-between gap-3 flex-wrap">
+              <h2 class="font-heading font-bold uppercase tracking-wider text-cyan drop-shadow-[0_0_6px_rgba(0,255,255,0.8)]">
+                提问输入区
+              </h2>
+              <div class="font-mono text-xs text-chrome/60 tracking-wider">
+                &gt; 输入将用于检索知识库并生成回答
+              </div>
+            </div>
+
+            <!-- Suggested Questions -->
+            <div class="mt-4">
+              <div class="flex items-center justify-between gap-3 flex-wrap">
+                <div class="font-mono text-xs text-chrome/70 tracking-widest uppercase">
+                  &gt; 相关问题（点击直接提问）
+                </div>
+                <button
+                  id="refreshSuggestionsBtn"
+                  class="btn-skew border-2 border-border bg-transparent text-chrome/80 font-mono uppercase tracking-widest px-3 py-2 hover:border-cyan hover:text-cyan hover:shadow-[0_0_15px_rgba(0,255,255,0.25)] transition-all duration-200 ease-linear"
+                  type="button"
+                  aria-label="刷新相关问题"
+                >
+                  <span>刷新</span>
+                </button>
+              </div>
+              <div id="suggestions" class="mt-3 flex flex-wrap gap-2"></div>
+            </div>
+
+            <div class="mt-4">
+              <textarea
+                id="questionInput"
+                class="terminal-textarea w-full p-4 text-base sm:text-lg font-mono tracking-wide min-h-[140px]"
+                placeholder="> 请输入与医疗效率、老龄化资源、health.pdf 相关的问题..."
+              ></textarea>
+            </div>
+
+            <div class="mt-5 flex flex-wrap items-center gap-3">
+              <button
+                id="askBtn"
+                class="btn-skew border-2 border-cyan bg-transparent text-cyan font-mono uppercase tracking-widest px-5 py-3 hover:bg-cyan hover:text-black hover:shadow-[0_0_20px_#00FFFF] transition-all duration-200 ease-linear"
+              >
+                <span>提交提问</span>
+              </button>
+              <button
+                id="clearBtn"
+                class="btn-skew border-2 border-magenta bg-magenta text-white font-mono uppercase tracking-widest px-5 py-3 hover:opacity-80 hover:shadow-[0_0_20px_#FF00FF] transition-all duration-200 ease-linear"
+              >
+                <span>清空历史</span>
+              </button>
+              <span
+                id="loadingText"
+                class="loading-chip font-mono uppercase tracking-widest text-xs px-3 py-2 border-2 border-cyan text-cyan bg-black/60"
+              >
+                &gt; 正在检索并生成回答...
+              </span>
+            </div>
+          </div>
+
+          <div class="accent-bar my-6"></div>
+
+          <!-- History -->
+          <div>
+            <div class="flex items-center justify-between gap-3 flex-wrap">
+              <h2 class="font-heading font-bold uppercase tracking-wider text-cyan drop-shadow-[0_0_6px_rgba(0,255,255,0.8)]">
+                对话历史展示区
+              </h2>
+              <div class="font-mono text-xs text-chrome/60 tracking-wider">
+                &gt; 记录：问题 / 回答 / 来源
+              </div>
+            </div>
+            <div id="qaList" class="qa-list mt-4 space-y-4 pr-1"></div>
+          </div>
+        </div>
+
+        <!-- Status bar -->
+        <div class="border-t-2 border-border bg-void/80 px-4 py-2 font-mono text-xs text-chrome/60 tracking-widest">
+          STATUS: READY // MODE: RAG // UI: OUTRUN
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <!-- Markdown renderer -->
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <!-- Math (LaTeX) renderer for formulas inside Markdown -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/contrib/auto-render.min.js"></script>
+  <script>
+    async function fetchJSON(url, options = {}) {
+      const resp = await fetch(url, options);
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "请求失败");
+      return data;
+    }
+
+    // Configure marked once (Markdown -> HTML)
+    if (window.marked) {
+      // Prevent raw HTML injection inside markdown
+      const renderer = new marked.Renderer();
+      renderer.html = (html) => escapeHtml(html);
+      marked.setOptions({
+        gfm: true,
+        breaks: true,
+        headerIds: false,
+        mangle: false,
+        renderer,
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function renderMarkdownToHTML(mdText) {
+      const raw = String(mdText ?? "");
+      if (!window.marked) return escapeHtml(raw).replaceAll("\n", "<br/>");
+      return marked.parse(raw);
+    }
+
+    function renderMathIn(el) {
+      // KaTeX auto-render: supports \( \), \[ \], $$ $$
+      if (!window.renderMathInElement || !el) return;
+      try {
+        renderMathInElement(el, {
+          delimiters: [
+            { left: "$$", right: "$$", display: true },
+            { left: "\\[", right: "\\]", display: true },
+            { left: "\\(", right: "\\)", display: false },
+          ],
+          throwOnError: false,
+        });
+      } catch (e) {}
+    }
+
+    function dedupeSources(sources) {
+      const seen = new Set();
+      const out = [];
+      for (const s of (sources || [])) {
+        const p = (s?.source_file || "").trim();
+        if (!p) continue;
+        if (seen.has(p)) continue;
+        seen.add(p);
+        out.push(p);
+      }
+      return out;
+    }
+
+    function basename(p) {
+      const s = String(p || "");
+      const parts = s.split(/[\\/]/);
+      return parts[parts.length - 1] || s;
+    }
+    function renderHistory(items) {
+      const qaList = document.getElementById("qaList");
+      qaList.innerHTML = "";
+      if (!items.length) {
+        qaList.innerHTML = '<div class="qa-card p-4 font-mono text-chrome/70">&gt; 暂无历史问答记录。</div>';
+        return;
+      }
+      items.forEach((item) => {
+        const uniqueSources = dedupeSources(item.sources);
+        const card = document.createElement("div");
+        card.className = "qa-card p-4";
+        const answerHTML = renderMarkdownToHTML(item.answer);
+        const sourceChips = uniqueSources.slice(0, 6).map((p) => {
+          const short = basename(p);
+          return `<span class="src-chip" title="${escapeHtml(p)}">${escapeHtml(short)}</span>`;
+        }).join("");
+        card.innerHTML = `
+          <div class="font-mono text-xs sm:text-sm text-magenta tracking-widest mb-2">&gt; Q</div>
+          <div class="font-mono text-sm sm:text-base text-chrome whitespace-pre-wrap leading-relaxed mb-4">${escapeHtml(item.question)}</div>
+          <div class="font-mono text-xs sm:text-sm text-cyan tracking-widest mb-2">&gt; A</div>
+          <div class="md">${answerHTML}</div>
+          <div class="src-row">
+            <span class="src-label">&gt; 来源</span>
+            ${sourceChips || '<span class="src-chip" title="无">无</span>'}
+          </div>
+        `;
+        renderMathIn(card.querySelector(".md"));
+        qaList.appendChild(card);
+      });
+      qaList.scrollTop = qaList.scrollHeight;
+    }
+    function setLoading(flag) {
+      document.getElementById("loadingText").style.display = flag ? "inline-flex" : "none";
+      document.getElementById("askBtn").disabled = flag;
+    }
+    async function loadHistory() {
+      const data = await fetchJSON("/api/history");
+      renderHistory(data.data || []);
+      return data.data || [];
+    }
+    async function askQuestion() {
+      const input = document.getElementById("questionInput");
+      const question = input.value.trim();
+      if (!question) return alert("请输入问题");
+      try {
+        setLoading(true);
+        await fetchJSON("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+        input.value = "";
+        await loadHistory();
+      } catch (err) {
+        alert(err.message || "提问失败");
+      } finally {
+        setLoading(false);
+      }
+    }
+    async function clearHistory() {
+      try {
+        await fetchJSON("/api/history/clear", { method: "POST" });
+        await loadHistory();
+      } catch (err) {
+        alert(err.message || "清空历史失败");
+      }
+    }
+    window.addEventListener("DOMContentLoaded", async () => {
+      document.getElementById("askBtn").addEventListener("click", askQuestion);
+      document.getElementById("clearBtn").addEventListener("click", clearHistory);
+      const history = await loadHistory();
+      initSuggestions(history);
+    });
+  </script>
+  <script>
+    // ==========================================
+    // Suggested Questions (click-to-ask)
+    // - 默认给出高质量“领域问题”
+    // - 基于历史问答做轻量动态补充（不依赖额外后端）
+    // ==========================================
+    const DEFAULT_SUGGESTIONS = [
+      "基于已加载CSV，哪些省份医疗效率排名最高？给出前10并说明指标。",
+      "某省（如山东/四川）在不同年份的医疗效率变化趋势如何？",
+      "老龄化水平与医疗资源错配之间有什么关系？请引用数据或表字段说明。",
+      "请解释health.pdf中关于健康指标/模型结论的核心要点，并给出引用依据。",
+      "DEA结果表中各字段含义是什么？如何解读效率值为1与小于1？",
+      "资源效率数据中，医疗投入与产出指标分别有哪些？",
+    ];
+
+    function uniqKeepOrder(arr) {
+      const seen = new Set();
+      const out = [];
+      for (const s of arr) {
+        const k = (s || "").trim();
+        if (!k) continue;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(k);
+      }
+      return out;
+    }
+
+    function buildSuggestionsFromHistory(historyItems) {
+      // 从最近问题提取主题词，生成“追问型”建议（简洁、安全）
+      const recent = (historyItems || []).slice(-6).map((x) => (x?.question || "").trim()).filter(Boolean);
+      const dynamic = [];
+      for (const q of recent) {
+        // 追问模板：更偏“解释/对比/来源”
+        dynamic.push(`请基于资料进一步解释：${q}`);
+        dynamic.push(`请给出与“${q}”相关的原始数据来源与字段/页码引用。`);
+      }
+      return uniqKeepOrder([...DEFAULT_SUGGESTIONS, ...dynamic]).slice(0, 10);
+    }
+
+    function renderSuggestions(list) {
+      const wrap = document.getElementById("suggestions");
+      if (!wrap) return;
+      wrap.innerHTML = "";
+      // 推荐问题：随机选 3 个展示
+      const pool = (list || []).slice(0, 20);
+      const used = new Set();
+      const items = [];
+      while (items.length < Math.min(3, pool.length)) {
+        const idx = Math.floor(Math.random() * pool.length);
+        if (used.has(idx)) continue;
+        used.add(idx);
+        items.push(pool[idx]);
+      }
+      if (!items.length) {
+        wrap.innerHTML = '<div class="font-mono text-xs text-chrome/60 tracking-wider">&gt; 暂无推荐问题</div>';
+        return;
+      }
+
+      for (const text of items) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className =
+          "btn-skew border-2 border-magenta/40 bg-black/50 text-chrome font-mono text-xs sm:text-sm tracking-wider px-3 py-2 " +
+          "hover:border-cyan hover:text-cyan hover:bg-black/70 hover:shadow-[0_0_18px_rgba(0,255,255,0.18)] " +
+          "transition-all duration-200 ease-linear";
+        btn.innerHTML = `<span>${escapeHtml(text)}</span>`;
+        btn.addEventListener("click", async () => {
+          const input = document.getElementById("questionInput");
+          if (!input) return;
+          input.value = text;
+          input.focus();
+          // 直接提问（与“图片中的体验”一致）
+          await (async () => {
+            try {
+              setLoading(true);
+              await fetchJSON("/api/ask", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ question: text }),
+              });
+              input.value = "";
+              const history = await loadHistory();
+              renderSuggestions(buildSuggestionsFromHistory(history));
+            } catch (err) {
+              alert(err.message || "提问失败");
+            } finally {
+              setLoading(false);
+            }
+          })();
+        });
+        wrap.appendChild(btn);
+      }
+    }
+
+    // escapeHtml 已在上方 Markdown 渲染工具中定义
+
+    async function fetchSuggestionsFromBackend() {
+      try {
+        const res = await fetchJSON("/api/suggestions");
+        return res.data || [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    async function initSuggestions(history) {
+      // Prefer backend suggestions for consistency across sessions/clients
+      const backendList = await fetchSuggestionsFromBackend();
+      const list = backendList.length ? backendList : buildSuggestionsFromHistory(history || []);
+      renderSuggestions(list);
+
+      const refreshBtn = document.getElementById("refreshSuggestionsBtn");
+      if (refreshBtn) {
+        refreshBtn.addEventListener("click", async () => {
+          // 重新取后端推荐；失败则本地回退
+          const backend = await fetchSuggestionsFromBackend();
+          if (backend.length) return renderSuggestions(backend);
+          try {
+            const h = await loadHistory();
+            renderSuggestions(buildSuggestionsFromHistory(h));
+          } catch (e) {
+            renderSuggestions(DEFAULT_SUGGESTIONS);
+          }
+        });
+      }
+    }
+  </script>
+  <script>
+    (function initParticleBackground() {
+      const canvas = document.getElementById("particle-canvas");
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+      camera.position.z = 120;
+      const cfg = {
+        count: window.innerWidth < 768 ? 200 : 360,
+        field: 170,
+        maxLinkDist: 19,
+        speed: 0.085,
+        repelRadius: 28
+      };
+      const positions = new Float32Array(cfg.count * 3);
+      const velocities = new Float32Array(cfg.count * 3);
+      const colors = new Float32Array(cfg.count * 3);
+      for (let i = 0; i < cfg.count; i++) {
+        const i3 = i * 3;
+        positions[i3] = (Math.random() - 0.5) * cfg.field * 2;
+        positions[i3 + 1] = (Math.random() - 0.5) * cfg.field * 2;
+        positions[i3 + 2] = (Math.random() - 0.5) * cfg.field;
+        velocities[i3] = (Math.random() - 0.5) * cfg.speed;
+        velocities[i3 + 1] = (Math.random() - 0.5) * cfg.speed;
+        velocities[i3 + 2] = (Math.random() - 0.5) * cfg.speed * 0.3;
+        const mode = Math.random();
+        // Cyan / Magenta / Orange tint for vaporwave vibe
+        if (mode < 0.55) { colors[i3] = 0.0; colors[i3 + 1] = 1.0; colors[i3 + 2] = 1.0; }         // cyan
+        else if (mode < 0.88) { colors[i3] = 1.0; colors[i3 + 1] = 0.0; colors[i3 + 2] = 1.0; }      // magenta
+        else { colors[i3] = 1.0; colors[i3 + 1] = 0.60; colors[i3 + 2] = 0.0; }                       // orange
+      }
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      pGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      const pMat = new THREE.PointsMaterial({
+        size: 2.0,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const points = new THREE.Points(pGeo, pMat);
+      scene.add(points);
+      const maxSegments = cfg.count * 8;
+      const linePositions = new Float32Array(maxSegments * 6);
+      const lineColors = new Float32Array(maxSegments * 6);
+      const lGeo = new THREE.BufferGeometry();
+      lGeo.setAttribute("position", new THREE.BufferAttribute(linePositions, 3));
+      lGeo.setAttribute("color", new THREE.BufferAttribute(lineColors, 3));
+      lGeo.setDrawRange(0, 0);
+      const lMat = new THREE.LineBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.32,
+        blending: THREE.AdditiveBlending
+      });
+      const lines = new THREE.LineSegments(lGeo, lMat);
+      scene.add(lines);
+      const mouse = new THREE.Vector2(9999, 9999);
+      const mouseWorld = new THREE.Vector3();
+      function resize() {
+        const w = window.innerWidth, h = window.innerHeight;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      resize();
+      window.addEventListener("resize", resize);
+      window.addEventListener("mousemove", (e) => { mouse.x = (e.clientX / window.innerWidth) * 2 - 1; mouse.y = -(e.clientY / window.innerHeight) * 2 + 1; });
+      window.addEventListener("mouseleave", () => mouse.set(9999, 9999));
+      let rafId = 0;
+      function animate() {
+        rafId = requestAnimationFrame(animate);
+        mouseWorld.set(mouse.x, mouse.y, 0.2).unproject(camera);
+        for (let i = 0; i < cfg.count; i++) {
+          const i3 = i * 3;
+          positions[i3] += velocities[i3];
+          positions[i3 + 1] += velocities[i3 + 1];
+          positions[i3 + 2] += velocities[i3 + 2];
+          const dxm = positions[i3] - mouseWorld.x;
+          const dym = positions[i3 + 1] - mouseWorld.y;
+          const d2m = dxm * dxm + dym * dym;
+          if (d2m < cfg.repelRadius * cfg.repelRadius) {
+            const d = Math.max(Math.sqrt(d2m), 0.001);
+            const force = (cfg.repelRadius - d) * 0.0022;
+            positions[i3] += (dxm / d) * force * 22;
+            positions[i3 + 1] += (dym / d) * force * 22;
+          }
+          const b = cfg.field;
+          if (positions[i3] > b || positions[i3] < -b) velocities[i3] *= -1;
+          if (positions[i3 + 1] > b || positions[i3 + 1] < -b) velocities[i3 + 1] *= -1;
+          if (positions[i3 + 2] > b / 2 || positions[i3 + 2] < -b / 2) velocities[i3 + 2] *= -1;
+        }
+        pGeo.attributes.position.needsUpdate = true;
+        let seg = 0;
+        for (let i = 0; i < cfg.count; i++) {
+          const a3 = i * 3;
+          for (let j = i + 1; j < cfg.count; j++) {
+            if (seg >= maxSegments) break;
+            const b3 = j * 3;
+            const dx = positions[a3] - positions[b3];
+            const dy = positions[a3 + 1] - positions[b3 + 1];
+            const dz = positions[a3 + 2] - positions[b3 + 2];
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < cfg.maxLinkDist * cfg.maxLinkDist) {
+              const alpha = 1 - Math.sqrt(d2) / cfg.maxLinkDist;
+              const p = seg * 6;
+              linePositions[p] = positions[a3]; linePositions[p + 1] = positions[a3 + 1]; linePositions[p + 2] = positions[a3 + 2];
+              linePositions[p + 3] = positions[b3]; linePositions[p + 4] = positions[b3 + 1]; linePositions[p + 5] = positions[b3 + 2];
+              lineColors[p] = 0.39 * alpha; lineColors[p + 1] = 1.0 * alpha; lineColors[p + 2] = 0.85 * alpha;
+              lineColors[p + 3] = 0.62 * alpha; lineColors[p + 4] = 0.52 * alpha; lineColors[p + 5] = 1.0 * alpha;
+              seg++;
+            }
+          }
+        }
+        lGeo.setDrawRange(0, seg * 2);
+        lGeo.attributes.position.needsUpdate = true;
+        lGeo.attributes.color.needsUpdate = true;
+        renderer.setClearColor(0x0a192f, 0.22);
+        renderer.render(scene, camera);
+      }
+      animate();
+      window.addEventListener("beforeunload", () => {
+        cancelAnimationFrame(rafId);
+        pGeo.dispose(); pMat.dispose(); lGeo.dispose(); lMat.dispose(); renderer.dispose();
+      });
+    })();
+  </script>
+</body>
+</html>

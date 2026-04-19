@@ -12,3 +12,5 @@ pandas
 tiktoken
 pdf2image
 pytesseract
+flask-cors
+gunicorn

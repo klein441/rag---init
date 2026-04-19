@@ -1,0 +1,14 @@
+flask
+python-dotenv
+langchain
+langchain-community
+langchain-text-splitters
+langchain-openai
+sentence-transformers
+faiss-cpu
+dashscope
+pypdf
+pandas
+tiktoken
+pdf2image
+pytesseract

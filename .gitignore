@@ -1,32 +1,62 @@
-# Python caches and bytecode
+# Python 虚拟环境（最重要！这就是你之前遇到问题的原因）
+venv/
+env/
+.venv/
+
+# Python 编译文件（自动生成的，不需要提交）
 __pycache__/
-*.py[cod]
+*.pyc
 *.pyo
 *.pyd
+*.so
+*.dll
 
-# Virtual environments
-.venv/
-venv/
-
-# Environment variables and secrets
+# 环境变量文件（包含 API 密钥等敏感信息）
 .env
 .env.*
+!.env.example
 
-# OS/editor artifacts
+# IDE 和编辑器文件
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 操作系统文件
 .DS_Store
 Thumbs.db
-.idea/
-.vscode/
 
-# Build and test artifacts
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-dist/
-build/
+# 日志文件
 *.log
 
-# RAG local model caches
-.cache/
-huggingface/
+# 安装和构建文件
+*.egg-info/
+dist/
+build/
+*.egg
 
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# 测试和覆盖率
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 临时文件
+*.tmp
+*.temp
+tmp/
+temp/
+
+# 大文件（PyTorch 等）
+*.bin
+*.pth
+*.pt
+*.onnx
+*.h5
+*.hdf5
+
+# 向量数据库（如果文件太大，可以取消注释）
+# vector_store_faiss/

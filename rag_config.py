@@ -1,7 +1,7 @@
 from pathlib import Path
 
 # ===== Absolute paths required by the project =====
-PROJECT_ROOT = Path(r"E:\比赛项目\计算机设计\rag")
+PROJECT_ROOT = Path(__file__).parent
 ENV_PATH = PROJECT_ROOT / ".env"
 
 CSV_DIR_1 = PROJECT_ROOT / "老龄化资源错配分析表"
@@ -17,4 +17,4 @@ LIB_DIR = PROJECT_ROOT / "lib"
 
 # Vector DB persistence path
 # NOTE: faiss on Windows may fail writing index under non-ASCII paths.
-VECTOR_STORE_DIR = Path(r"C:\Users\Administrator\rag_vector_store_faiss")
+VECTOR_STORE_DIR = PROJECT_ROOT / "vector_store_faiss"

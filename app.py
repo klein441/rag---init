@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict, List
 
 from flask import Flask, jsonify, render_template, request
+from flask_cors import CORS
 
 from rag_config import (
     CSS_DIR,
@@ -21,6 +22,7 @@ from rag_config import (
 from rag_engine import RagEngine
 
 app = Flask(__name__, template_folder="templates")
+CORS(app)
 
 # In-memory history: [{"question": "...", "answer": "...", "sources": [...]}]
 qa_history: List[Dict] = []

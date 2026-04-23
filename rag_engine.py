@@ -77,8 +77,23 @@ class RagEngine:
 
         if self.vector_store_dir.exists() and not os.getenv("REBUILD_VECTOR_STORE", "").strip():
             print("[RAG] 检测到本地向量库，正在加载 FAISS...")
+            # FAISS on Windows has issues with spaces in paths, use short path
+            import subprocess
+            try:
+                # Try to get Windows short path (8.3 format) to avoid space issues
+                result = subprocess.run(
+                    ['cmd', '/c', 'for', '%I', 'in', f'("{self.vector_store_dir.resolve()}")', 'do', '@echo', '%~sI'],
+                    capture_output=True, text=True, check=True
+                )
+                folder_path = result.stdout.strip()
+                if not folder_path or not Path(folder_path).exists():
+                    folder_path = str(self.vector_store_dir.resolve())
+            except Exception:
+                folder_path = str(self.vector_store_dir.resolve())
+            
+            print(f"[RAG] 使用路径: {folder_path}")
             self.vector_store = FAISS.load_local(
-                folder_path=str(self.vector_store_dir),
+                folder_path=folder_path,
                 embeddings=self.embeddings,
                 allow_dangerous_deserialization=True,
             )
@@ -119,7 +134,22 @@ class RagEngine:
 
         # Ensure persistence directory exists before FAISS writes index files.
         self.vector_store_dir.mkdir(parents=True, exist_ok=True)
-        self.vector_store.save_local(str(self.vector_store_dir))
+        
+        # FAISS on Windows has issues with spaces in paths, use short path
+        import subprocess
+        try:
+            result = subprocess.run(
+                ['cmd', '/c', 'for', '%I', 'in', f'("{self.vector_store_dir.resolve()}")', 'do', '@echo', '%~sI'],
+                capture_output=True, text=True, check=True
+            )
+            save_path = result.stdout.strip()
+            if not save_path or not Path(save_path).exists():
+                save_path = str(self.vector_store_dir.resolve())
+        except Exception:
+            save_path = str(self.vector_store_dir.resolve())
+        
+        print(f"[RAG] 保存到路径: {save_path}")
+        self.vector_store.save_local(save_path)
         print(f"[RAG] FAISS 已持久化到：{self.vector_store_dir}")
         self.retriever = self.vector_store.as_retriever(
             search_type="similarity",
